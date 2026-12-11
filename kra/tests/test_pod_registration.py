@@ -11,6 +11,34 @@ from kra.oom import as_aware_datetime
 
 
 class PodRegistrationTests(TestCase):
+    def test_registers_standalone_pod_and_container_without_labels(self):
+        uid = str(uuid.uuid4())
+        runtime_id = uuid.uuid4().hex
+        started_at = timezone.now()
+        pod = client.V1Pod(
+            metadata=client.V1ObjectMeta(uid=uid, namespace='test', name='standalone'),
+            spec=client.V1PodSpec(containers=[client.V1Container(name='main')]),
+            status=client.V1PodStatus(
+                start_time=started_at,
+                container_statuses=[client.V1ContainerStatus(
+                    name='main', container_id=f'containerd://{runtime_id}',
+                    image='test', image_id='image', ready=True, restart_count=0,
+                    state=client.V1ContainerState(
+                        running=client.V1ContainerStateRunning(started_at=started_at),
+                    ),
+                )],
+            ),
+        )
+
+        update_pod(pod)
+
+        stored = models.Pod.objects.get(uid=uid)
+        self.assertEqual(stored.spec_hash, '')
+        self.assertIsNone(stored.workload)
+        container = stored.container_set.get()
+        self.assertEqual(container.name, 'main')
+        self.assertEqual(container.runtime_id, runtime_id)
+
     def test_registers_statefulset_revisions_up_to_the_label_value_limit(self):
         workload = models.Workload.objects.create(
             namespace='argocd', name='argocd-application-controller',
