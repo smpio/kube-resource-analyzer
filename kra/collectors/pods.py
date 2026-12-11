@@ -251,7 +251,8 @@ def kind_to_read_func(kind):
 
 
 def get_pod_spec_hash(pod):
-    return pod.metadata.labels.get('controller-revision-hash') or pod.metadata.labels.get('pod-template-hash') or ''
+    labels = pod.metadata.labels or {}
+    return labels.get('controller-revision-hash') or labels.get('pod-template-hash') or ''
 
 
 if __name__ == '__main__':
