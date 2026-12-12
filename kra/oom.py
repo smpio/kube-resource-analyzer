@@ -3,9 +3,10 @@ from datetime import timedelta
 from django.utils import timezone
 
 
-# Events and kubelet timestamps have different precision and reporting latency.
-# A later restart must not promote all earlier child OOMs in the same container.
-CRITICAL_OOM_WINDOW = timedelta(seconds=10)
+# The runtime can report container completion after the kernel OOM.
+# Limit the window to avoid matching unrelated child OOMs from the same execution.
+OOM_BEFORE_FINISH = timedelta(seconds=30)
+OOM_AFTER_FINISH = timedelta(seconds=10)
 
 
 def as_aware_datetime(value):
@@ -15,11 +16,17 @@ def as_aware_datetime(value):
     return value
 
 
+def _critical_oom_bounds(finished_at):
+    finished_at = as_aware_datetime(finished_at)
+    return finished_at - OOM_BEFORE_FINISH, finished_at + OOM_AFTER_FINISH
+
+
 def is_critical_oom(container, happened_at):
-    return (
-        container.oom_killed_at is not None
-        and abs(as_aware_datetime(container.oom_killed_at) - as_aware_datetime(happened_at)) <= CRITICAL_OOM_WINDOW
-    )
+    if container.oom_killed_at is None:
+        return False
+
+    earliest, latest = _critical_oom_bounds(container.oom_killed_at)
+    return earliest <= as_aware_datetime(happened_at) <= latest
 
 
 def record_oom_termination(container, terminated):
@@ -30,10 +37,10 @@ def record_oom_termination(container, terminated):
     container.oom_killed_at = terminated.finished_at
     container.save(update_fields=['oom_killed_at'])
 
+    earliest, latest = _critical_oom_bounds(terminated.finished_at)
     events = container.oomevent_set.filter(
         is_critical=False,
-        happened_at__gte=terminated.finished_at - CRITICAL_OOM_WINDOW,
-        happened_at__lte=terminated.finished_at + CRITICAL_OOM_WINDOW,
+        happened_at__range=(earliest, latest),
     )
     for event in events:
         event.is_critical = True
