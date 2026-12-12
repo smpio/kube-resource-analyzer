@@ -23,8 +23,10 @@ Notification timestamps are normalized to timezone-aware RFC3339 values, includi
 objects loaded from a database configured with USE_TZ=False.
 
 An OOM is critical when kubelet reports OOMKilled for the same Pod UID and container
-runtime ID within ten seconds of its timestamp. Either delivery order is supported:
-the Pod collector records oom_killed_at and may promote an existing event later,
+runtime ID and the NodeOOM timestamp falls between 30 seconds before and 10 seconds
+after the reported termination time, inclusive. The longer lead time accommodates
+the delay between a kernel OOM and container completion. Either delivery order is
+supported: the Pod collector records oom_killed_at and may promote an existing event later,
 producing an additional CRITICAL notification. A later unrelated restart must not
 reclassify an older child-process OOM. Missing kubelet history cannot be recovered
 reliably from restart count alone. See the [README](../README.md) for required migrations.

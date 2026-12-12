@@ -172,6 +172,29 @@ class OOMCriticalTests(OOMCriticalFixtures, TestCase):
         self.observe(finished_at=self.now + timedelta(seconds=2))
         self.assertTrue(self.oom().is_critical)
 
+    def test_termination_delayed_twenty_seconds_promotes_existing_event(self):
+        event = self.oom()
+        self.assertFalse(event.is_critical)
+        self.observe(finished_at=self.now + timedelta(seconds=20))
+        event.refresh_from_db()
+        self.assertTrue(event.is_critical)
+
+    def test_event_window_boundaries_when_termination_arrives_first(self):
+        self.observe()
+        for seconds, expected in ((-31, False), (-30, True), (-20, True), (10, True), (11, False)):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.oom(self.now + timedelta(seconds=seconds)).is_critical, expected)
+
+    def test_event_window_boundaries_when_node_oom_arrives_first(self):
+        expected_by_second = ((-31, False), (-30, True), (-20, True), (10, True), (11, False))
+        events = [(self.oom(self.now + timedelta(seconds=seconds)), expected)
+                  for seconds, expected in expected_by_second]
+        self.observe()
+        for event, expected in events:
+            with self.subTest(happened_at=event.happened_at):
+                event.refresh_from_db()
+                self.assertEqual(event.is_critical, expected)
+
     def test_old_child_event_arriving_after_termination_stays_noncritical(self):
         self.observe()
         self.assertFalse(self.oom(self.now - timedelta(minutes=5)).is_critical)
